@@ -18,6 +18,7 @@ import os
 import sys
 import tempfile
 
+from datetime import datetime
 from typing import List, Optional, Type
 from unittest.mock import create_autospec, patch
 
@@ -314,7 +315,7 @@ def test_run_applies_build_and_job_metadata_overrides() -> None:
     overrides.override_loglevel_console.assert_called_once_with("INFO")
     overrides.override_loglevel_file.assert_called_once_with("DEBUG")
     overrides.override_output_directory.assert_called_once_with("/tmp/out")
-    overrides.override_starttime.assert_called_once_with("2026-01-01T00:00:00.000000")
+    overrides.override_starttime.assert_called_once_with(datetime(2026, 1, 1, 0, 0, 0, 0))
     overrides.override_run_id.assert_called_once_with("run-1")
     return
 

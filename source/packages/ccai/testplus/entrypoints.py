@@ -13,7 +13,7 @@ __copyright__ = "Copyright 2025, Code Craft AI LLC"
 __credits__ = []
 
 
-from typing import Optional, Type
+from typing import TYPE_CHECKING, Optional, Type
 
 import argparse
 import inspect
@@ -32,16 +32,21 @@ from ccai.thisapp.paths import get_path_for_testresults
 from ccai.testbase.injection.injectionregistry import InjectionRegistry
 from ccai.testbase.utilities import find_testmodule_root, find_testmodule_fullname
 
-from ccai.testplus.distributedtestjob import DistributedTestJob, DefaultDistributedTestJob
+# NOTE: 'ccai.testplus.distributedtestjob' must not be imported at module level.  Its import chain reaches the
+# landscaping 'Landscape' class, whose class body needs the application persona, and a test module imports this
+# module before 'distributed_test_entrypoint' has established the persona.
+if TYPE_CHECKING:
+    from ccai.testplus.distributedtestjob import DistributedTestJob
 
 
-def distributed_test_entrypoint(job_type: Optional[Type[DistributedTestJob]] = DefaultDistributedTestJob):
+def distributed_test_entrypoint(job_type: Optional[Type["DistributedTestJob"]] = None):
     """
         This is the generic test entry point for test modules.  It provides a standardized set of
         commanline parameters that can be used to run test files as scripts.
 
         :param job_type: The derived 'DistributedTestJob' type that is used to provide configuration information and
-        is used to execute the tests associated with this entrypoint.
+        is used to execute the tests associated with this entrypoint.  When ``None`` (the default),
+        :class:`ccai.testplus.distributedtestjob.DefaultDistributedTestJob` is used.
 
         .. note::
         The `distributed_test_entrypoint` is a useful tool to place at the bottom of test files to allow them to easily
@@ -51,10 +56,21 @@ def distributed_test_entrypoint(job_type: Optional[Type[DistributedTestJob]] = D
     from ccai.testplus.initialize import initialize_testplus_runtime, initialize_testplus_results
     initialize_testplus_runtime()
 
-    from ccai.thisapp.enumerations import JobType
-    from ccai.thisapp.activation import activate_profile_job
+    if job_type is None:
+        from ccai.testplus.distributedtestjob import DefaultDistributedTestJob
+        job_type = DefaultDistributedTestJob
 
-    activate_profile_job(JobType.TestRun)
+    base_parser = argparse.ArgumentParser()
+
+    base_parser.add_argument("-i", "--include", dest="includes", action="append", default=[], help="Add an include search statement.")
+    base_parser.add_argument("-x", "--exclude", dest="excludes", action="append", default=[], help="Add an exclude filter statement.")
+    base_parser.add_argument("--console-level", dest="consolelevel", action="store", default=None, choices=LOG_LEVEL_NAMES, help="The logging level for console output.")
+    base_parser.add_argument("--logfile-level", dest="logfilelevel", action="store", default=None, choices=LOG_LEVEL_NAMES, help="The logging level for logfile output.")
+
+    # The arguments are parsed before logging is activated so the log levels given on the command line apply.
+    args = base_parser.parse_args()
+
+    from ccai.runtime.optionoverrides import AM_RUNTIME_OPTION_OVERRIDES
 
     # Test job types that inherit from 'DistributedTestJob' can set the requires_credentials, requires_landscape, requires_topology,
     # and requires_runtime to indicate that the test framework must load the appropriate configuration maps.
@@ -62,20 +78,20 @@ def distributed_test_entrypoint(job_type: Optional[Type[DistributedTestJob]] = D
     resolve_configuration_maps(use_credentials=job_type.requires_credentials, use_landscape=job_type.requires_landscape,
                                use_runtime=job_type.requires_runtime, use_topology=job_type.requires_topology)
 
-    # Initialize test results and also logging
+    if args.consolelevel is not None:
+        AM_RUNTIME_OPTION_OVERRIDES.override_loglevel_console(args.consolelevel)
+
+    if args.logfilelevel is not None:
+        AM_RUNTIME_OPTION_OVERRIDES.override_loglevel_file(args.logfilelevel)
+
+    # Initialize test results and also logging; this activates the process as a test run, so the
+    # profile must not be activated anywhere else.
     initialize_testplus_results()
 
     logger = getEnhancedLogger()
 
     # We must exit with a result code, initialize it to 0 here
     result_code = 0
-
-    base_parser = argparse.ArgumentParser()
-
-    base_parser.add_argument("-i", "--include", dest="includes", action="append", default=[], help="Add an include search statement.")
-    base_parser.add_argument("-x", "--exclude", dest="excludes", action="append", default=[], help="Add an exclude filter statement.")
-    base_parser.add_argument("--console-level", dest="consolelevel", action="store", default="INFO", choices=LOG_LEVEL_NAMES, help="The logging level for console output.")
-    base_parser.add_argument("--logfile-level", dest="logfilelevel", action="store", default="DEBUG", choices=LOG_LEVEL_NAMES, help="The logging level for logfile output.")
 
     test_module = sys.modules["__main__"]
 
@@ -126,8 +142,6 @@ def distributed_test_entrypoint(job_type: Optional[Type[DistributedTestJob]] = D
 
         resource_registry = InjectionRegistry()
         resource_registry.rename_resource_origins_from_main(module_fullname)
-
-    args = base_parser.parse_args()
 
     includes = args.includes
     excludes = args.excludes

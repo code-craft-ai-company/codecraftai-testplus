@@ -37,8 +37,8 @@ import ccai.testbase
 
 from ccai.configuration import configurationmaps
 from ccai.thisapp import activation
-from ccai.thisapp.enumerations import JobType
 
+from ccai.testplus import distributedtestjob
 from ccai.testplus import entrypoints
 from ccai.testplus import initialize
 from ccai.testplus.distributedtestjob import DefaultDistributedTestJob
@@ -147,12 +147,14 @@ class EntrypointHarness:
         return
 
 
-def _run_entrypoint(argv: List[str], job_type: Optional[Type[StubTestJob]] = None) -> Any:
+def _run_entrypoint(argv: List[str], job_type: Optional[Type[StubTestJob]] = None, pass_job_type: bool = True) -> Any:
     """
         Runs the entry point inside a temporary test root and returns a tuple
         of ``(harness, exit_code)``; ``exit_code`` is what ``sys.exit`` received.
+        With ``pass_job_type=False`` the entry point is called without a job
+        type so it resolves its own default.
     """
-    if job_type is None:
+    if job_type is None and pass_job_type:
         job_type = make_stub_job_type()
 
     base_dir = tempfile.mkdtemp(prefix="testplus-entry-")
@@ -165,7 +167,10 @@ def _run_entrypoint(argv: List[str], job_type: Optional[Type[StubTestJob]] = Non
         exit_code = None
         with harness.patched(argv):
             try:
-                distributed_test_entrypoint(job_type=job_type)
+                if pass_job_type:
+                    distributed_test_entrypoint(job_type=job_type)
+                else:
+                    distributed_test_entrypoint()
             except SystemExit as sysexit:
                 exit_code = sysexit.code
         results_dir_created = os.path.isdir(results_dir)
@@ -180,12 +185,21 @@ def _run_entrypoint(argv: List[str], job_type: Optional[Type[StubTestJob]] = Non
 def test_entrypoint_defaults_to_the_default_distributed_job() -> None:
     """
         When no job type is supplied the entry point uses
-        :class:`DefaultDistributedTestJob`.
+        :class:`DefaultDistributedTestJob`.  The default is resolved inside the
+        call (the signature default is ``None``) so that importing the entry
+        point does not need the application persona (MYT-132).
     """
     signature = inspect.signature(distributed_test_entrypoint)
     default = signature.parameters["job_type"].default
 
-    assert default is DefaultDistributedTestJob
+    stub_default = make_stub_job_type()
+    with patch.object(distributedtestjob, "DefaultDistributedTestJob", stub_default):
+        _harness, exit_code = _run_entrypoint([], pass_job_type=False)
+
+    assert default is None
+    assert exit_code == 0
+    assert len(stub_default.instances) == 1
+    assert DefaultDistributedTestJob is distributedtestjob.DefaultDistributedTestJob
     return
 
 
@@ -267,14 +281,18 @@ def test_entrypoint_resolves_configuration_maps_from_the_job_type_flags() -> Non
 
 def test_entrypoint_initialises_runtime_then_activates_then_results() -> None:
     """
-        Runtime initialisation, job activation as a test run and results
-        initialisation all happen exactly once before the job runs.
+        Runtime initialisation and results initialisation each happen exactly
+        once before the job runs.  Results initialisation is what activates the
+        process as a test run (see ``test_initialize``); the entry point must
+        not activate the profile itself as well, because a second activation
+        raises (MYT-132).  The real activation path is exercised in
+        ``test_activation_paths``.
     """
     harness, _exit_code = _run_entrypoint([])
 
     assert harness.initialize_runtime.call_count == 1
     assert harness.initialize_results.call_count == 1
-    assert harness.activate_profile_job.calls == [((JobType.TestRun,), {})]
+    assert harness.activate_profile_job.calls == []
     return
 
 

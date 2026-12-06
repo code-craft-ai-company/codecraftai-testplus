@@ -67,6 +67,8 @@ from ccai.testplus.cli.cmdtree.testing.constants import (
     CONFIGURATION_CHOICES
 )
 
+from ccai.testplus.cli.cmdtree.testing.options import parse_start_option
+
 @click.command("run", help="Command used to run collections of tests.")
 @click.option("--root", default=None,  type=str, required=False, help=HELP_ROOT)
 @click.option("--excludes", "-x", multiple=True, required=False, help=HELP_EXCLUDES)
@@ -285,7 +287,7 @@ def command_testplus_testing_run(root, includes, excludes, output, start, runid,
         AM_RUNTIME_OPTION_OVERRIDES.override_output_directory(output)
 
     if start is not None:
-        AM_RUNTIME_OPTION_OVERRIDES.override_starttime(start)
+        AM_RUNTIME_OPTION_OVERRIDES.override_starttime(parse_start_option(start))
 
     if runid is not None:
         AM_RUNTIME_OPTION_OVERRIDES.override_run_id(runid)

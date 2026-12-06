@@ -19,11 +19,29 @@ from ccai.thisapp.paths import get_path_for_output
 from ccai.testbase.results.model.taskingresult import TaskingResult
 from ccai.testbase.sequencing.testsequencer import TestSequencer
 
-from ccai.interop.protocols.tasker.taskernode import TaskerClientNode
-from ccai.interop.protocols.tasker.taskercontroller import ClientTaskerController
-from ccai.interop.protocols.tasker.taskingadapter import TaskingAdapter
+from ccai.errors.exceptions import SkipError
 
-from ccai.interop.protocols.tasker.examples.helloworldtasking import HelloWorldTasking
+# The tasker lives in codecraftai-interop-ext-tasker, which depends on testplus and so cannot be a
+# testplus dependency: without it installed this cluster test module still imports (for test
+# discovery) and its resource factory skips.
+try:
+    from ccai.interop.protocols.tasker.taskernode import TaskerClientNode
+    from ccai.interop.protocols.tasker.taskercontroller import ClientTaskerController
+    from ccai.interop.protocols.tasker.taskingadapter import TaskingAdapter
+
+    from ccai.interop.protocols.tasker.examples.helloworldtasking import HelloWorldTasking
+    TASKER_IMPORT_ERROR = None
+except ModuleNotFoundError as tasker_import_error:
+    TASKER_IMPORT_ERROR = tasker_import_error
+
+    class TaskerClientNode:  # pylint: disable=too-few-public-methods
+        """Placeholder so the annotations below resolve; the resource factory skips."""
+
+    class TaskingAdapter:  # pylint: disable=too-few-public-methods
+        """Placeholder so the annotations below resolve; the resource factory skips."""
+
+    ClientTaskerController = None
+    HelloWorldTasking = None
 
 from ccai.landscaping.landscape import Landscape
 from ccai.landscaping.includefilters import IncludeDeviceByDeviceType
@@ -33,6 +51,9 @@ from ccai.landscaping.clients.linux.linuxclient import LinuxClient
 @testplus.register.resource_factory()
 def create_tasking_adapter(sequencer: TestSequencer, lscape: Landscape, constraints={}) -> Generator[LinuxClient, None, None]:
     
+    if TASKER_IMPORT_ERROR is not None:
+        raise SkipError("codecraftai-interop-ext-tasker is not installed: {}".format(TASKER_IMPORT_ERROR))
+
     lcl_output_dir = get_path_for_output()
 
     lcl_taskings_dir = os.path.join(lcl_output_dir, "taskings")
