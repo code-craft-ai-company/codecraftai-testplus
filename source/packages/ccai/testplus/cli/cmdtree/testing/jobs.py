@@ -95,6 +95,12 @@ def command_testplus_testing_jobs_run(root, job, output, start, branch, build, f
         :param root: Root directory used when scanning for tests.
         :param job: Fully qualified job identifier.
         :param output: Directory for test results.
+        :param start: Time stamp to associate with the start of the run.
+        :param branch: Branch name to associate with the results.
+        :param build: Build name to associate with the results.
+        :param flavor: Build flavor to associate with the results.
+        :param console_level: Logging level for console output.
+        :param logfile_level: Logging level for logfile output.
 
         :returns: ``None``
     """
@@ -115,24 +121,45 @@ def command_testplus_testing_jobs_run(root, job, output, start, branch, build, f
 
     # STEP 2 - Resolve the configuration variables (Performed by the root command)
 
-    # STEP 3 - Apply any 'Configuration' related option overrides
+    from ccai.runtime.optionoverrides import AM_RUNTIME_OPTION_OVERRIDES
 
-    
+    from ccai.testplus.cli.cmdtree.testing.options import parse_start_option
 
-    # STEP 4 - Resolve the Configuration Maps
-    #from ccai.configuration.configurationmaps import resolve_configuration_maps
-    #resolve_configuration_maps(use_credentials=use_credentials, use_landscape=use_landscape,
-    #                           use_runtime=use_runtime, use_topology=use_topology)
-    
+    # STEP 3 - Apply any 'Configuration' related option overrides (this command has none)
+
+    # STEP 4 - Resolve the Configuration Maps (which maps are used comes from the configuration)
+    from ccai.configuration.configurationmaps import resolve_configuration_maps
+    resolve_configuration_maps()
+
     # STEP 5 - The application of the remaining options must happen after we have resolved configuration
     # maps because some of those settings will get overridden by the options.  So the runtime
-    # needs to be loaded and set first before we apply runtime options    
+    # needs to be loaded and set first before we apply runtime options
 
-    # STEP 6 - Initialize the Results Output
+    if branch is not None:
+        AM_RUNTIME_OPTION_OVERRIDES.override_build_branch(branch)
+
+    if build is not None:
+        AM_RUNTIME_OPTION_OVERRIDES.override_build_name(build)
+
+    if flavor is not None:
+        AM_RUNTIME_OPTION_OVERRIDES.override_build_flavor(flavor)
+
+    if console_level is not None:
+        AM_RUNTIME_OPTION_OVERRIDES.override_loglevel_console(console_level)
+
+    if logfile_level is not None:
+        AM_RUNTIME_OPTION_OVERRIDES.override_loglevel_file(logfile_level)
+
+    if output is not None:
+        AM_RUNTIME_OPTION_OVERRIDES.override_output_directory(output)
+
+    if start is not None:
+        AM_RUNTIME_OPTION_OVERRIDES.override_starttime(parse_start_option(start))
+
+    # STEP 6 - Initialize the Results Output (performed below, after the root is validated; the process
+    # is activated as a test run by 'initialize_testplus_results', so it must not be activated here)
 
     # STEP 7 - Create and kick off the job
-    from ccai.thisapp.activation import activate_profile_job, JobType
-    activate_profile_job(JobType.TestRun)
 
 
     test_root = os.path.abspath(os.path.expandvars(os.path.expanduser(root)))

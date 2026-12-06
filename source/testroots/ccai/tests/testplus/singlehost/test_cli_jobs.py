@@ -23,9 +23,9 @@ from unittest.mock import patch
 
 from click.testing import CliRunner
 
+from ccai.configuration import configurationmaps
 from ccai.thisapp import activation
 from ccai.thisapp import wellknown
-from ccai.thisapp.enumerations import JobType
 
 from ccai.testplus import initialize
 from ccai.testplus.cli.cmdtree.testing.jobs import (
@@ -56,6 +56,7 @@ class JobsRunInvocation:
         self.super_factory = FakeSuperFactory(default_job_type)
         self.activate_profile_job = CallRecorder()
         self.initialize_results = CallRecorder()
+        self.resolve_configuration_maps = CallRecorder()
         self.result = None
         self.python_path_after: List[str] = []
         return
@@ -72,6 +73,7 @@ def _invoke_jobs_run(args: List[str], default_job_type: Optional[Type[StubTestJo
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(activation, "activate_profile_job", invocation.activate_profile_job))
             stack.enter_context(patch.object(initialize, "initialize_testplus_results", invocation.initialize_results))
+            stack.enter_context(patch.object(configurationmaps, "resolve_configuration_maps", invocation.resolve_configuration_maps))
             stack.enter_context(patch.object(wellknown, "ConfiguredSuperFactorySingleton", lambda: invocation.super_factory))
             invocation.result = runner.invoke(command_testplus_testing_jobs_run, args)
         invocation.python_path_after = list(sys.path)
@@ -203,15 +205,19 @@ def test_jobs_run_executes_the_named_job_type() -> None:
 
 def test_jobs_run_activates_a_test_run_and_initialises_results() -> None:
     """
-        Before the job runs the process is activated as a test run and the
-        results output is initialised.
+        Before the job runs the results output is initialised exactly once,
+        which is what activates the process as a test run (see
+        ``test_initialize``); the command must not activate the profile itself
+        as well, because a second activation raises (MYT-131).  The real
+        activation path is exercised in ``test_activation_paths``.
     """
     NamedStubJob.reset()
 
     with _temporary_root() as root:
         invocation = _invoke_jobs_run(["--root", root, "--job", NAMED_JOB_IDENTIFIER])
 
-    assert invocation.activate_profile_job.calls == [((JobType.TestRun,), {})]
+    assert invocation.activate_profile_job.calls == []
+    assert invocation.resolve_configuration_maps.call_count == 1
     assert invocation.initialize_results.call_count == 1
     return
 
